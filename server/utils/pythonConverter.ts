@@ -199,7 +199,6 @@ export class PythonRequestsConverter {
 
     for (let i = 0; i < lines.length; i++) {
       let line = lines[i];
-      const indent = line.match(/^\s*/)?.[0] || '';
 
       // Convert function definitions that use requests
       const funcMatch = line.match(/^(\s*)def\s+(\w+)\s*\((.*)\)\s*:/);
@@ -223,60 +222,39 @@ export class PythonRequestsConverter {
         const method = requestsMatch[3];
         const args = requestsMatch[4];
 
-        // Convert to request_racer pattern
-        const transformedArgs = this.transformRequestArgs(args);
-
         if (assignment) {
           const varName = assignment.replace(/\s*=\s*$/, '').trim();
 
-          // Extract service name from function context
-          const serviceName = this.extractServiceName(lines, i);
+          // Simple aiohttp conversion
+          result.push(`${lineIndent}async with session.${method}(${args}) as ${varName}:`);
+          result.push(`${lineIndent}    ${varName}_data = await ${varName}.json()`);
 
-          result.push(`${lineIndent}${varName} = await request_racer.smart_dual_race(`);
-          result.push(`${lineIndent}    '${method.toUpperCase()}',`);
-          result.push(`${lineIndent}    ${this.extractUrl(transformedArgs)},`);
-          result.push(`${lineIndent}    direct_session,`);
-          result.push(`${lineIndent}    tor_session,`);
-          result.push(`${lineIndent}    service_name='${serviceName}',`);
-          result.push(`${lineIndent}    request_type='api',`);
-          result.push(`${lineIndent}    ${this.extractRequestParams(transformedArgs)}`);
-          result.push(`${lineIndent})`);
-
-          // Skip ahead to find response handling
+          // Process following lines that use the response
           let j = i + 1;
-          while (j < lines.length) {
+          while (j < lines.length && j < i + 10) { // Look ahead max 10 lines
             const nextLine = lines[j];
-            const nextIndent = nextLine.match(/^\s*/)?.[0] || '';
+            if (nextLine.trim() === '') {
+              result.push(nextLine);
+              j++;
+              continue;
+            }
 
-            if (nextLine.trim() && nextIndent.length <= lineIndent.length) {
-              break;
+            const nextIndent = nextLine.match(/^\s*/)?.[0] || '';
+            if (nextIndent.length <= lineIndent.length && nextLine.trim()) {
+              break; // End of block
             }
 
             let modifiedLine = nextLine;
 
-            // Convert response operations to use result structure
+            // Convert response operations
             if (nextLine.includes(`${varName}.json()`)) {
-              modifiedLine = nextLine.replace(`${varName}.json()`, `${varName}['data']`);
+              modifiedLine = nextLine.replace(`${varName}.json()`, `${varName}_data`);
             }
-            if (nextLine.includes(`${varName}.text(`)) {
-              modifiedLine = modifiedLine.replace(`${varName}.text()`, `${varName}['data']`);
-            }
-            if (nextLine.includes(`${varName}.text`) && !nextLine.includes(`${varName}.text(`)) {
-              modifiedLine = modifiedLine.replace(`${varName}.text`, `${varName}['data']`);
+            if (nextLine.includes(`${varName}.text()`)) {
+              modifiedLine = modifiedLine.replace(`${varName}.text()`, `await ${varName}.text()`);
             }
             if (nextLine.includes(`${varName}.status_code`)) {
-              modifiedLine = modifiedLine.replace(`${varName}.status_code`, `${varName}['status']`);
-            }
-
-            // Ensure proper indentation inside the block for ALL lines
-            if (nextLine.trim()) {
-              const currentIndent = nextIndent.length;
-              const requiredIndent = lineIndent.length + 4; 
-
-              if (currentIndent <= lineIndent.length) {
-                const additionalSpaces = ' '.repeat(requiredIndent);
-                modifiedLine = additionalSpaces + modifiedLine.trimStart();
-              }
+              modifiedLine = modifiedLine.replace(`${varName}.status_code`, `${varName}.status`);
             }
 
             result.push(modifiedLine);
@@ -284,10 +262,10 @@ export class PythonRequestsConverter {
           }
           i = j - 1; // Skip processed lines
         } else {
-          // No assignment, create temporary response variable
-          result.push(`${lineIndent}pass # Unhandled request without assignment`);
+          // No assignment, simple conversion
+          result.push(`${lineIndent}async with session.${method}(${args}) as response:`);
+          result.push(`${lineIndent}    pass  # Process response here`);
         }
-
         continue;
       }
 
@@ -297,49 +275,7 @@ export class PythonRequestsConverter {
     return result.join('\n');
   }
 
-  private transformRequestArgs(args: string): string {
-    if (!args.trim()) return '';
-
-    const argMap: { [key: string]: string } = {};
-    const parts = args.split(',');
-
-    for (const part of parts) {
-      const match = part.match(/^\s*(\w+)\s*=\s*(.+)/);
-      if (match) {
-        argMap[match[1].trim()] = match[2].trim();
-      }
-    }
-
-    return JSON.stringify(argMap);
-  }
-
-  private extractUrl(argsString: string): string {
-    try {
-      const args = JSON.parse(argsString);
-      return args.url ? args.url : '""';
-    } catch {
-      return '""';
-    }
-  }
-
-  private extractRequestParams(argsString: string): string {
-    try {
-      const args = JSON.parse(argsString);
-      const params: string[] = [];
-
-      if (args.params) params.push(`params=${args.params}`);
-      if (args.json) params.push(`json=${args.json}`);
-      if (args.data) params.push(`data=${args.data}`);
-      if (args.headers) params.push(`headers=${args.headers}`);
-      if (args.timeout) params.push(`timeout=${args.timeout}`);
-
-      return params.join(',\n    ');
-    } catch {
-      return '';
-    }
-  }
-
-  private extractServiceName(lines: string[], currentIndex: number): string | null {
+  private extractServiceName(lines: string[], currentIndex: number): string {
     for (let i = currentIndex - 1; i >= 0; i--) {
       const line = lines[i];
       const funcMatch = line.match(/^\s*def\s+(\w+)\s*\(/);
@@ -353,7 +289,6 @@ export class PythonRequestsConverter {
     return 'unknown_service';
   }
 
-
   private postProcessCode(code: string, options: any): string {
     let processed = code;
 
@@ -361,40 +296,11 @@ export class PythonRequestsConverter {
     processed = processed.replace(/^\s*pass\s*#\s*Process response here\s*$/gm, '');
     processed = processed.replace(/=\s*await request_racer\.smart_dual_race\(\s*\)\s*$/gm, '= None # Placeholder for unhandled request');
 
-
     return processed;
   }
 
-  private generateAsyncImports(): string {
-    return `import asyncio
-import aiohttp
-import ssl
-import sys
-import re
-import time
-import random
-from datetime import datetime
-import json
-from copy import deepcopy
-import string
-
-try:
-    from aiohttp_socks import ProxyConnector
-    SOCKS_AVAILABLE = True
-except ImportError:
-    print("⚠️  aiohttp-socks chưa cài đặt. Chỉ chạy Direct connection.")
-    print("   Cài đặt: pip install aiohttp-socks")
-    SOCKS_AVAILABLE = False
-
-ssl_context = ssl.create_default_context()
-ssl_context.check_hostname = False
-ssl_context.verify_mode = ssl.CERT_NONE
-
-from fake_useragent import UserAgent`;
-  }
-
   private addSessionContext(code: string, functionsWithRequests: FunctionInfo[]): string {
-    // Check if session context is already present or if there are any functions to call
+    // Check if session context is already present
     if (code.includes('async with aiohttp.ClientSession()') || functionsWithRequests.length === 0) {
       return code;
     }
@@ -405,21 +311,14 @@ from fake_useragent import UserAgent`;
 
     const mainFunctionTemplate = `
 
-# Initialize global objects
-ua_pool = SmartUserAgentPool()
-request_racer = FlexibleRequestRacer(ua_pool)
-tor_manager = AsyncTorManager()
-
 async def main():
-    # Get sessions using tor_manager
-    direct_session, tor_session, tor_proxy = await tor_manager.get_sessions(0) # Iteration 0
-
-    # Call your async functions here
+    async with aiohttp.ClientSession() as session:
+        # Call your async functions here
 ${functionCalls}
-    # Remember to close sessions when done
-    await tor_manager.close_sessions()
+        pass
 
 if __name__ == "__main__":
+    import asyncio
     asyncio.run(main())`;
 
     return code + mainFunctionTemplate;
@@ -443,345 +342,23 @@ if __name__ == "__main__":
       }
 
       // Check for missing await keywords for async operations
-      if (line.includes('.json()') && !line.includes('await') && !line.includes('result[\'data\']')) {
+      if (line.includes('.json()') && !line.includes('await') && !line.includes('_data')) {
         issues.push({
           line: lineNum,
           message: 'Missing await keyword for async operation (.json())',
           severity: 'error'
         });
       }
-      if (line.includes('.text()') && !line.includes('await') && !line.includes('result[\'data\']')) {
+
+      if (line.includes('.text()') && !line.includes('await')) {
         issues.push({
           line: lineNum,
           message: 'Missing await keyword for async operation (.text())',
           severity: 'error'
         });
       }
-
-      // Check for session usage without context
-      if (line.includes('session.') && !line.includes('async with') && !line.includes('await') && !line.includes('tor_manager')) {
-        const prevLines = lines.slice(Math.max(0, i-5), i);
-        const hasAsyncWith = prevLines.some(l => l.includes('async with'));
-
-        if (!hasAsyncWith) {
-          issues.push({
-            line: lineNum,
-            message: 'Session usage may need proper async context',
-            severity: 'info'
-          });
-        }
-      }
     }
 
     return issues;
   }
-}
-
-// --- Helper Classes to be integrated ---
-
-class SmartUserAgentPool {
-    private ua_generator: any = null;
-    private ua_pools: { [key: string]: string[] };
-    private used_agents: { [key: string]: string } = {};
-
-    constructor() {
-        this.ua_pools = {
-            'desktop_chrome': [
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
-                'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-            ],
-            'desktop_firefox': [
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/121.0',
-                'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:109.0) Gecko/20100101 Firefox/121.0',
-                'Mozilla/5.0 (X11; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/121.0',
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:120.0) Gecko/20100101 Firefox/120.0'
-            ],
-            'mobile_chrome': [
-                'Mozilla/5.0 (Linux; Android 13; SM-G998B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
-                'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.0.0 Mobile/15E148 Safari/604.1',
-                'Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
-            ],
-            'tor_safe': [
-                'Mozilla/5.0 (Windows NT 10.0; rv:109.0) Gecko/20100101 Firefox/121.0',
-                'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:109.0) Gecko/20100101 Firefox/121.0',
-                'Mozilla/5.0 (X11; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/121.0'
-            ]
-        }
-
-        }
-
-    get_smart_agent(connection_type: string = "direct", service_name: string = "", request_type: string = "api"): string {
-        let pool_key: string;
-        if (connection_type === "tor") {
-            pool_key = 'tor_safe';
-        } else if (request_type === "mobile") {
-            pool_key = 'mobile_chrome';
-        } else if (request_type.toLowerCase().includes("api")) {
-            pool_key = 'desktop_chrome';
-        } else {
-            const options = ['desktop_chrome', 'desktop_firefox'];
-            pool_key = options[Math.floor(Math.random() * options.length)];
-        }
-
-        const cache_key = `${service_name}_${connection_type}_${pool_key}`;
-
-        if (!(cache_key in this.used_agents)) {
-            const agent_pool = this.ua_pools[pool_key];
-            const selected_agent = agent_pool[Math.floor(Math.random() * agent_pool.length)];
-            this.used_agents[cache_key] = selected_agent;
-        }
-
-        return this.used_agents[cache_key];
-    }
-
-    get_matching_headers(base_headers: { [key: string]: string }, connection_type: string, service_name: string = "", request_type: string = "api"): { [key: string]: string } {
-        const headers = { ...base_headers };
-
-        const user_agent = this.get_smart_agent(connection_type, service_name, request_type);
-
-        for (const key of Object.keys(headers)) {
-            if (key.toLowerCase() === 'user-agent') {
-                delete headers[key];
-            }
-        }
-        headers['User-Agent'] = user_agent;
-
-        if (connection_type === "tor") {
-            Object.assign(headers, {
-                'DNT': '1',
-                'Upgrade-Insecure-Requests': '1',
-            });
-
-            if (user_agent.includes('Firefox')) {
-                Object.assign(headers, {
-                    'Sec-Fetch-Dest': 'empty',
-                    'Sec-Fetch-Mode': 'cors',
-                    'Sec-Fetch-Site': 'same-origin'
-                });
-            }
-        } else {
-            if (user_agent.includes('Chrome')) {
-                Object.assign(headers, {
-                    'sec-ch-ua': '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
-                    'sec-ch-ua-mobile': '?0',
-                    'sec-ch-ua-platform': '"Windows"'
-                });
-            }
-        }
-
-        return headers;
-    }
-}
-
-class FlexibleRequestRacer {    
-    constructor(private ua_pool: SmartUserAgentPool) {}
-
-    async smart_dual_race(self, method: string, url: string, session_direct: aiohttp.ClientSession, session_tor: aiohttp.ClientSession | null, 
-                             service_name: string = "unknown", request_type: string = "api", kwargs: any = {}): Promise<any> {
-
-        async function execute_request(session: aiohttp.ClientSession, connection_type: string): Promise<any> {
-            let max_retries = connection_type === "direct" ? 2 : 3;
-
-            for (let attempt = 0; attempt < max_retries; attempt++) {
-                try {
-                    const request_kwargs = {};
-                    for (const [key, value] of Object.entries(kwargs || {})) {
-                        if (Array.isArray(value) || typeof value === 'object') {
-                            request_kwargs[key] = deepcopy(value);
-                        } else {
-                            request_kwargs[key] = value;
-                        }
-                    }
-
-                    const base_headers = request_kwargs['headers'] || {};
-                    const optimized_headers = self.ua_pool.get_matching_headers(
-                        base_headers, connection_type, service_name, request_type
-                    );
-                    request_kwargs['headers'] = optimized_headers;
-
-                    const base_timeout = connection_type === "direct" ? 8 : 12;
-                    const timeout = new aiohttp.ClientTimeout(
-                        total=base_timeout + (attempt * 3),
-                        connect=4 + (attempt * 2)
-                    );
-                    request_kwargs['timeout'] = timeout;
-
-                    if (attempt > 0) {
-                        const delay = random.uniform(0.5, 2.0) * (attempt + 1);
-                        await asyncio.sleep(delay);
-                        console.log(`      🔄 ${connection_type.charAt(0).toUpperCase() + connection_type.slice(1)} retry ${attempt+1}/${max_retries}`);
-                    }
-
-                    const start_time = time.time();
-                    const response = await session.request(method, url, request_kwargs);
-                        const elapsed = Date.now() - start_time;
-
-                        let response_data;
-                        try {
-                            const contentType = response.headers.get('content-type') || '';
-                            if (contentType.includes('application/json')) {
-                                response_data = await response.json();
-                            } else {
-                                response_data = await response.text();
-                            }
-                        } catch {
-                            response_data = await response.text();
-                        }
-
-                        const result = {
-                            'status': response.status,
-                            'data': response_data,
-                            'headers': Object.fromEntries(response.headers),
-                            'connection_type': connection_type,
-                            'elapsed': elapsed,
-                            'url': String(response.url),
-                            'method': method,
-                            'attempt': attempt + 1
-                        };
-
-                        if ([200, 201, 202, 204, 302].includes(response.status)) {
-                            if (attempt > 0 || elapsed > 2) {
-                                console.log(`      ✅ ${connection_type.charAt(0).toUpperCase() + connection_type.slice(1)} OK (${elapsed.toFixed(2)}s, attempt ${attempt+1})`);
-                            }
-                            return result;
-                        } else if ([429, 503].includes(response.status)) {
-                            console.log(`      ⚠️ ${connection_type.charAt(0).toUpperCase() + connection_type.slice(1)} rate limited: ${response.status}`);
-                            if (attempt < max_retries - 1) {
-                                await asyncio.sleep(random.uniform(2, 5));
-                                continue;
-                            }
-                        } else if (response.status >= 400) {
-                            console.log(`      ❌ ${connection_type.charAt(0).toUpperCase() + connection_type.slice(1)} error ${response.status}`);
-                            if (attempt === max_retries - 1) {
-                                return result;
-                            }
-                        }
-                } catch (e) {
-                    const error_msg = String(e).slice(0, 60);
-                    console.log(`      ❌ ${connection_type.charAt(0).toUpperCase() + connection_type.slice(1)} exception: ${error_msg}`);
-
-                    if (attempt === max_retries - 1) {
-                        return {
-                            'status': null,
-                            'data': String(e),
-                            'connection_type': connection_type,
-                            'error': true,
-                            'elapsed': 0
-                        };
-                    }
-                }
-            }
-            return null;
-        }
-
-        const tasks = [];
-
-        const direct_task = execute_request(session_direct, "direct");
-        tasks.push(direct_task);
-
-        if (session_tor !== null) {
-            const tor_task = execute_request(session_tor, "tor");
-            tasks.push(tor_task);
-        }
-
-        try {
-            const results = await Promise.allSettled(tasks);
-
-            // Find first successful result
-            for (const result of results) {
-                if (result.status === 'fulfilled' && result.value) {
-                    const response = result.value;
-                    if ([200, 201, 202, 204, 302].includes(response.status)) {
-                        return response;
-                    }
-                }
-            }
-
-            // If no successful result, return first available result
-            for (const result of results) {
-                if (result.status === 'fulfilled' && result.value) {
-                    return result.value;
-                }
-            }
-
-        } catch (e) {
-            console.log(`      ❌ Race error for ${service_name}: ${e}`);
-        }
-
-        throw new Error(`All connections failed for ${service_name}`);
-    }
-}
-
-class AsyncTorManager {
-    constructor() {
-        this.tor_configs = [
-            {'proxy_port': 9050},
-            {'proxy_port': 9051},
-            {'proxy_port': 9052},
-            {'proxy_port': 9053},
-            {'proxy_port': 10050},
-            {'proxy_port': 10051},
-            {'proxy_port': 10052},
-            {'proxy_port': 10053}            
-        ];
-        this.current_sessions = {'direct': null, 'tor': null};
-    }
-
-    async get_sessions(self, iteration: number): Promise<[aiohttp.ClientSession, aiohttp.ClientSession | null, number | null]> {
-        const connector_direct = new aiohttp.TCPConnector(
-            ssl=ssl_context,
-            limit=15,
-            ttl_dns_cache=300,
-            use_dns_cache=True,
-            keepalive_timeout=30
-        );
-        const direct_session = new aiohttp.ClientSession(
-            connector=connector_direct,
-            timeout=new aiohttp.ClientTimeout(total=20, connect=10),
-            connector_owner=True
-        );
-
-        let tor_session: aiohttp.ClientSession | null = null;
-        let tor_proxy: number | null = null;
-
-        if (SOCKS_AVAILABLE) {
-            const cycle_position = iteration % this.tor_configs.length;
-            const config = this.tor_configs[cycle_position];
-
-            try {
-                const connector_tor = ProxyConnector.from_url(`socks5://127.0.0.1:${config['proxy_port']}`);
-                tor_session = new aiohttp.ClientSession(
-                    connector=connector_tor,
-                    timeout=new aiohttp.ClientTimeout(total=25, connect=15),
-                    connector_owner=True
-                );
-                tor_proxy = config['proxy_port'];
-                console.log(`  🔗 Sessions: Direct + Tor port ${config['proxy_port']}`);
-            } catch (e) {
-                console.log(`  ⚠️ Tor setup failed: ${e}`);
-                tor_session = null;
-            }
-        } else {
-            console.log(`  🔗 Sessions: Direct only (Tor unavailable)`);
-        }
-
-        this.current_sessions = {
-            'direct': direct_session,
-            'tor': tor_session,
-            'tor_proxy': tor_proxy
-        };
-
-        return [direct_session, tor_session, tor_proxy];
-    }
-
-    async close_sessions(self):
-        if (this.current_sessions['direct']) {
-            await this.current_sessions['direct'].close();
-        }
-        if (this.current_sessions['tor']) {
-            await this.current_sessions['tor'].close();
-        }
-    }
 }
