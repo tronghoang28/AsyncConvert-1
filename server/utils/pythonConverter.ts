@@ -480,13 +480,11 @@ if __name__ == "__main__":
 // --- Helper Classes to be integrated ---
 
 class SmartUserAgentPool {
-    /**
-     * Pool User Agents thông minh với rotation và context awareness
-     */
+    private ua_generator: any = null;
+    private ua_pools: { [key: string]: string[] };
+    private used_agents: { [key: string]: string } = {};
 
     constructor() {
-        this.ua_generator = null; // UserAgent placeholder
-
         this.ua_pools = {
             'desktop_chrome': [
                 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -512,8 +510,7 @@ class SmartUserAgentPool {
             ]
         }
 
-        this.used_agents = {};
-    }
+        }
 
     get_smart_agent(connection_type: string = "direct", service_name: string = "", request_type: string = "api"): string {
         let pool_key: string;
@@ -524,14 +521,15 @@ class SmartUserAgentPool {
         } else if (request_type.toLowerCase().includes("api")) {
             pool_key = 'desktop_chrome';
         } else {
-            pool_key = random.choice(['desktop_chrome', 'desktop_firefox']);
+            const options = ['desktop_chrome', 'desktop_firefox'];
+            pool_key = options[Math.floor(Math.random() * options.length)];
         }
 
         const cache_key = `${service_name}_${connection_type}_${pool_key}`;
 
         if (!(cache_key in this.used_agents)) {
             const agent_pool = this.ua_pools[pool_key];
-            const selected_agent = random.choice(agent_pool);
+            const selected_agent = agent_pool[Math.floor(Math.random() * agent_pool.length)];
             this.used_agents[cache_key] = selected_agent;
         }
 
@@ -539,11 +537,11 @@ class SmartUserAgentPool {
     }
 
     get_matching_headers(base_headers: { [key: string]: string }, connection_type: string, service_name: string = "", request_type: string = "api"): { [key: string]: string } {
-        const headers = deepcopy(base_headers);
+        const headers = { ...base_headers };
 
         const user_agent = this.get_smart_agent(connection_type, service_name, request_type);
 
-        for (const key in Object.keys(headers)) {
+        for (const key of Object.keys(headers)) {
             if (key.toLowerCase() === 'user-agent') {
                 delete headers[key];
             }
@@ -551,13 +549,13 @@ class SmartUserAgentPool {
         headers['User-Agent'] = user_agent;
 
         if (connection_type === "tor") {
-            headers.update({
+            Object.assign(headers, {
                 'DNT': '1',
                 'Upgrade-Insecure-Requests': '1',
             });
 
             if (user_agent.includes('Firefox')) {
-                headers.update({
+                Object.assign(headers, {
                     'Sec-Fetch-Dest': 'empty',
                     'Sec-Fetch-Mode': 'cors',
                     'Sec-Fetch-Site': 'same-origin'
@@ -565,7 +563,7 @@ class SmartUserAgentPool {
             }
         } else {
             if (user_agent.includes('Chrome')) {
-                headers.update({
+                Object.assign(headers, {
                     'sec-ch-ua': '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
                     'sec-ch-ua-mobile': '?0',
                     'sec-ch-ua-platform': '"Windows"'
@@ -617,12 +615,13 @@ class FlexibleRequestRacer {
                     }
 
                     const start_time = time.time();
-                    async with session.request(method, url, **request_kwargs) as response:
-                        const elapsed = time.time() - start_time;
+                    const response = await session.request(method, url, request_kwargs);
+                        const elapsed = Date.now() - start_time;
 
                         let response_data;
                         try {
-                            if ('application/json' in (response.headers.get('content-type') || '')) {
+                            const contentType = response.headers.get('content-type') || '';
+                            if (contentType.includes('application/json')) {
                                 response_data = await response.json();
                             } else {
                                 response_data = await response.text();
@@ -679,79 +678,36 @@ class FlexibleRequestRacer {
 
         const tasks = [];
 
-        const direct_task = asyncio.create_task(
-            execute_request(session_direct, "direct"),
-            name=`${service_name}_direct`
-        );
+        const direct_task = execute_request(session_direct, "direct");
         tasks.push(direct_task);
 
         if (session_tor !== null) {
-            const tor_task = asyncio.create_task(
-                execute_request(session_tor, "tor"),
-                name=`${service_name}_tor`
-            );
+            const tor_task = execute_request(session_tor, "tor");
             tasks.push(tor_task);
         }
 
         try {
-            const [done, pending] = await asyncio.wait(
-                tasks,
-                return_when=asyncio.FIRST_COMPLETED,
-                timeout=15
-            );
-
-            let winner_result = null;
-            for (const task of done) {
-                if (!task.exception()) {
-                    const result = task.result();
-                    if (result && [200, 201, 202, 204, 302].includes(result?.status)) {
-                        winner_result = result;
-                        break;
+            const results = await Promise.allSettled(tasks);
+            
+            // Find first successful result
+            for (const result of results) {
+                if (result.status === 'fulfilled' && result.value) {
+                    const response = result.value;
+                    if ([200, 201, 202, 204, 302].includes(response.status)) {
+                        return response;
                     }
                 }
             }
-
-            for (const task of pending) {
-                task.cancel();
-                try { await task; } catch (e) { if (!(e instanceof asyncio.CancelledError)) throw e; }
-            }
-
-            if (winner_result) {
-                return winner_result;
-            }
-
-            for (const task of done) {
-                if (!task.exception()) {
-                    const result = task.result();
-                    if (result) {
-                        return result;
-                    }
-                }
-            }
-
-            if (pending.length > 0) {
-                console.log(`      🔄 Chờ ${pending.length} connection chậm hơn...`);
-                const remaining = await asyncio.gather(...pending, return_exceptions=True);
-                for (const result of remaining) {
-                    if (typeof result === 'object' && result?.status) {
-                        return result;
-                    }
+            
+            // If no successful result, return first available result
+            for (const result of results) {
+                if (result.status === 'fulfilled' && result.value) {
+                    return result.value;
                 }
             }
 
         } catch (e) {
-            if (e instanceof asyncio.TimeoutError) {
-                console.log(`      ⏰ Global timeout for ${service_name}`);
-            } else {
-                console.log(`      ❌ Race error for ${service_name}: ${e}`);
-            }
-        } finally {
-            for (const task of tasks) {
-                if (!task.done()) {
-                    task.cancel();
-                    try { await task; } catch (e) { if (!(e instanceof asyncio.CancelledError)) throw e; }
-                }
-            }
+            console.log(`      ❌ Race error for ${service_name}: ${e}`);
         }
 
         throw new Error(`All connections failed for ${service_name}`);
