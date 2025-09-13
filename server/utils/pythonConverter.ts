@@ -350,7 +350,7 @@ export class PythonRequestsConverter {
         break; 
       }
     }
-    return null;
+    return 'unknown_service';
   }
 
 
@@ -688,7 +688,7 @@ class FlexibleRequestRacer {
 
         try {
             const results = await Promise.allSettled(tasks);
-            
+
             // Find first successful result
             for (const result of results) {
                 if (result.status === 'fulfilled' && result.value) {
@@ -698,7 +698,7 @@ class FlexibleRequestRacer {
                     }
                 }
             }
-            
+
             // If no successful result, return first available result
             for (const result of results) {
                 if (result.status === 'fulfilled' && result.value) {

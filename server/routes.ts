@@ -29,7 +29,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       res.json(result);
     } catch (error) {
-      console.error('Conversion error:', error);
+      console.error('Conversion error details:', {
+        message: error instanceof Error ? error.message : 'Unknown error',
+        stack: error instanceof Error ? error.stack : 'No stack trace',
+        type: typeof error,
+        error: error
+      });
       
       if (error instanceof z.ZodError) {
         res.status(400).json({
