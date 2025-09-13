@@ -613,7 +613,7 @@ class FlexibleRequestRacer {
                     if (attempt > 0) {
                         const delay = random.uniform(0.5, 2.0) * (attempt + 1);
                         await asyncio.sleep(delay);
-                        console.log(`      🔄 ${connection_type.title()} retry ${attempt+1}/${max_retries}`);
+                        console.log(`      🔄 ${connection_type.charAt(0).toUpperCase() + connection_type.slice(1)} retry ${attempt+1}/${max_retries}`);
                     }
 
                     const start_time = time.time();
@@ -644,24 +644,24 @@ class FlexibleRequestRacer {
 
                         if ([200, 201, 202, 204, 302].includes(response.status)) {
                             if (attempt > 0 || elapsed > 2) {
-                                console.log(`      ✅ ${connection_type.title()} OK (${elapsed:.2f}s, attempt ${attempt+1})`);
+                                console.log(`      ✅ ${connection_type.charAt(0).toUpperCase() + connection_type.slice(1)} OK (${elapsed.toFixed(2)}s, attempt ${attempt+1})`);
                             }
                             return result;
                         } else if ([429, 503].includes(response.status)) {
-                            console.log(`      ⚠️ ${connection_type.title()} rate limited: ${response.status}`);
+                            console.log(`      ⚠️ ${connection_type.charAt(0).toUpperCase() + connection_type.slice(1)} rate limited: ${response.status}`);
                             if (attempt < max_retries - 1) {
                                 await asyncio.sleep(random.uniform(2, 5));
                                 continue;
                             }
                         } else if (response.status >= 400) {
-                            console.log(`      ❌ ${connection_type.title()} error ${response.status}`);
+                            console.log(`      ❌ ${connection_type.charAt(0).toUpperCase() + connection_type.slice(1)} error ${response.status}`);
                             if (attempt === max_retries - 1) {
                                 return result;
                             }
                         }
                 } catch (e) {
                     const error_msg = String(e).slice(0, 60);
-                    console.log(`      ❌ ${connection_type.title()} exception: ${error_msg}`);
+                    console.log(`      ❌ ${connection_type.charAt(0).toUpperCase() + connection_type.slice(1)} exception: ${error_msg}`);
 
                     if (attempt === max_retries - 1) {
                         return {
