@@ -46,62 +46,63 @@ function HomePageContent() {
     })
   }
 
-  const handleConvert = () => {
+  const handleConvert = async () => {
     if (!originalCode) return
     
     setConversionStatus('converting')
     setErrorMessage('')
-    const startTime = Date.now()
     
-    console.log('Starting conversion process...')
+    console.log('Starting real conversion process...')
     
-    // Simulate conversion process
-    setTimeout(() => {
-      try {
-        // Simple conversion simulation
-        let converted = originalCode
-          .replace(/import requests/g, 'import aiohttp\nimport asyncio')
-          .replace(/def (\w+)\(/g, 'async def $1(session, ')
-          .replace(/requests\.get\((.*?)\)/g, 'session.get($1)')
-          .replace(/requests\.post\((.*?)\)/g, 'session.post($1)')
-          .replace(/requests\.put\((.*?)\)/g, 'session.put($1)')
-          .replace(/requests\.delete\((.*?)\)/g, 'session.delete($1)')
-          .replace(/\.json\(\)/g, 'await response.json()')
-          .replace(/response = (session\.\w+\(.*?\))/g, 'async with $1 as response:')
+    try {
+      const response = await fetch('/api/convert', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          originalCode,
+          filename,
+          options: {
+            preserveComments: true,
+            addErrorHandling: true,
+            useSessionContext: true
+          }
+        })
+      })
+      
+      const result = await response.json()
+      
+      if (result.success) {
+        setConvertedCode(result.convertedCode)
+        setConversionStatus('success')
+        setStats(result.stats)
         
-        // Add session context if not present
-        if (!converted.includes('async with aiohttp.ClientSession()')) {
-          converted += '\n\n# Sử dụng async functions\nasync def main():\n    async with aiohttp.ClientSession() as session:\n        # Call your async functions here\n        pass\n\nif __name__ == "__main__":\n    asyncio.run(main())'
+        if (result.warnings && result.warnings.length > 0) {
+          console.warn('Conversion warnings:', result.warnings)
         }
         
-        setConvertedCode(converted)
-        setConversionStatus('success')
-        
-        const conversionTime = (Date.now() - startTime) / 1000
-        const originalFunctionCount = stats.totalFunctions
-        const convertedFunctionCount = originalFunctionCount // Assume all converted for demo
-        const successRate = originalFunctionCount > 0 ? (convertedFunctionCount / originalFunctionCount) * 100 : 100
-        
-        setStats({
-          ...stats,
-          convertedFunctions: convertedFunctionCount,
-          successRate: successRate,
-          conversionTime: conversionTime,
-          issuesFound: Math.max(0, originalFunctionCount - convertedFunctionCount)
+        console.log('Conversion completed successfully:', {
+          stats: result.stats,
+          hasWarnings: result.warnings?.length || 0,
+          hasErrors: result.errors?.length || 0
         })
-        
-        console.log('Conversion completed successfully', {
-          conversionTime,
-          successRate,
-          convertedFunctions: convertedFunctionCount
-        })
-        
-      } catch (error) {
+      } else {
         setConversionStatus('error')
-        setErrorMessage('Lỗi trong quá trình chuyển đổi: ' + (error as Error).message)
-        console.error('Conversion failed:', error)
+        const errorMsg = result.message || 'Unknown conversion error'
+        setErrorMessage(errorMsg)
+        
+        if (result.errors && result.errors.length > 0) {
+          console.error('Conversion errors:', result.errors)
+        }
       }
-    }, Math.random() * 2000 + 1000) // Random delay 1-3s for realism
+      
+    } catch (error) {
+      setConversionStatus('error')
+      const errorMsg = error instanceof Error ? error.message : 'Network error'
+      setErrorMessage(`Lỗi kết nối: ${errorMsg}`)
+      console.error('Conversion request failed:', error)
+    }
   }
 
   const handleUpload = () => {
