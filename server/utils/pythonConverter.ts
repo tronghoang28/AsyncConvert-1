@@ -581,7 +581,7 @@ class FlexibleRequestRacer {
     constructor(private ua_pool: SmartUserAgentPool) {}
 
     async smart_dual_race(self, method: string, url: string, session_direct: aiohttp.ClientSession, session_tor: aiohttp.ClientSession | null, 
-                             service_name: string = "unknown", request_type: string = "api", **kwargs): Promise<any> {
+                             service_name: string = "unknown", request_type: string = "api", kwargs: any = {}): Promise<any> {
 
         async function execute_request(session: aiohttp.ClientSession, connection_type: string): Promise<any> {
             let max_retries = connection_type === "direct" ? 2 : 3;
@@ -589,7 +589,7 @@ class FlexibleRequestRacer {
             for (let attempt = 0; attempt < max_retries; attempt++) {
                 try {
                     const request_kwargs = {};
-                    for (const [key, value] of Object.entries(kwargs)) {
+                    for (const [key, value] of Object.entries(kwargs || {})) {
                         if (Array.isArray(value) || typeof value === 'object') {
                             request_kwargs[key] = deepcopy(value);
                         } else {
