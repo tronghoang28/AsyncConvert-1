@@ -62,13 +62,16 @@ export default function CodeEditor({
   }
 
   return (
-    <div className={`grid grid-cols-1 lg:grid-cols-2 gap-4 ${className}`}>
-      {/* Original Code */}
-      <Card className="flex flex-col min-h-[400px]">
+    <div className={`w-full ${className}`}>
+      {/* Single Converted Code Display */}
+      <Card className="flex flex-col min-h-[500px]">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-          <div>
-            <h3 className="font-medium text-foreground">Code gốc (Requests)</h3>
-            <p className="text-sm text-muted-foreground">Python requests code</p>
+          <div className="flex items-center gap-3">
+            <div>
+              <h3 className="font-medium text-foreground">Code chuyển đổi (Async)</h3>
+              <p className="text-sm text-muted-foreground">Aiohttp async code</p>
+            </div>
+            {getStatusBadge()}
           </div>
           <div className="flex items-center gap-2">
             {originalCode && (
@@ -90,49 +93,6 @@ export default function CodeEditor({
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => copyToClipboard(originalCode, 'original')}
-              disabled={!originalCode}
-              data-testid="button-copy-original"
-            >
-              {copiedSide === 'original' ? (
-                <Check className="h-4 w-4 text-chart-2" />
-              ) : (
-                <Copy className="h-4 w-4" />
-              )}
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="flex-1">
-          <div className="h-full min-h-[320px] bg-muted/30 rounded-md p-4 font-mono text-sm overflow-auto">
-            {originalCode ? (
-              <pre
-                className="text-foreground leading-relaxed whitespace-pre-wrap"
-                dangerouslySetInnerHTML={{ __html: highlightPythonSyntax(originalCode) }}
-                data-testid="text-original-code"
-              />
-            ) : (
-              <div className="flex items-center justify-center h-full text-muted-foreground">
-                Upload file Python để bắt đầu
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Converted Code */}
-      <Card className="flex flex-col min-h-[400px]">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-          <div className="flex items-center gap-3">
-            <div>
-              <h3 className="font-medium text-foreground">Code chuyển đổi (Async)</h3>
-              <p className="text-sm text-muted-foreground">Aiohttp async code</p>
-            </div>
-            {getStatusBadge()}
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
               onClick={() => copyToClipboard(convertedCode, 'converted')}
               disabled={!convertedCode}
               data-testid="button-copy-converted"
@@ -146,7 +106,7 @@ export default function CodeEditor({
           </div>
         </CardHeader>
         <CardContent className="flex-1">
-          <div className="h-full min-h-[320px] bg-muted/30 rounded-md p-4 font-mono text-sm overflow-auto">
+          <div className="h-full min-h-[420px] bg-muted/30 rounded-md p-4 font-mono text-sm overflow-auto">
             {conversionStatus === 'error' && errorMessage ? (
               <div className="flex items-start gap-3 text-destructive">
                 <AlertTriangle className="h-5 w-5 mt-0.5 flex-shrink-0" />
@@ -167,7 +127,7 @@ export default function CodeEditor({
               </div>
             ) : (
               <div className="flex items-center justify-center h-full text-muted-foreground">
-                Upload file để xem preview
+                Upload file để xem async code
               </div>
             )}
           </div>
