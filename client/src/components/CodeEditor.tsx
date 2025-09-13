@@ -70,19 +70,37 @@ export default function CodeEditor({
             <h3 className="font-medium text-foreground">Code gốc (Requests)</h3>
             <p className="text-sm text-muted-foreground">Python requests code</p>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => copyToClipboard(originalCode, 'original')}
-            disabled={!originalCode}
-            data-testid="button-copy-original"
-          >
-            {copiedSide === 'original' ? (
-              <Check className="h-4 w-4 text-chart-2" />
-            ) : (
-              <Copy className="h-4 w-4" />
+          <div className="flex items-center gap-2">
+            {originalCode && (
+              <Button
+                variant="default"
+                size="sm"
+                onClick={onConvert}
+                disabled={isConverting}
+                data-testid="button-convert-top"
+              >
+                {isConverting ? (
+                  <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                ) : (
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                )}
+                Chuyển đổi
+              </Button>
             )}
-          </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => copyToClipboard(originalCode, 'original')}
+              disabled={!originalCode}
+              data-testid="button-copy-original"
+            >
+              {copiedSide === 'original' ? (
+                <Check className="h-4 w-4 text-chart-2" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="flex-1">
           <div className="h-full min-h-[320px] bg-muted/30 rounded-md p-4 font-mono text-sm overflow-auto">
@@ -112,22 +130,6 @@ export default function CodeEditor({
             {getStatusBadge()}
           </div>
           <div className="flex items-center gap-2">
-            {originalCode && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onConvert}
-                disabled={isConverting}
-                data-testid="button-convert"
-              >
-                {isConverting ? (
-                  <RefreshCw className="h-4 w-4 animate-spin mr-2" />
-                ) : (
-                  <RefreshCw className="h-4 w-4 mr-2" />
-                )}
-                Chuyển đổi
-              </Button>
-            )}
             <Button
               variant="ghost"
               size="icon"
