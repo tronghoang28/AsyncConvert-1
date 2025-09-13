@@ -485,7 +485,7 @@ class SmartUserAgentPool {
      */
 
     constructor() {
-        this.ua_generator = new UserAgent();
+        this.ua_generator = null; // UserAgent placeholder
 
         this.ua_pools = {
             'desktop_chrome': [
