@@ -33,7 +33,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         message: error instanceof Error ? error.message : 'Unknown error',
         stack: error instanceof Error ? error.stack : 'No stack trace',
         type: typeof error,
-        error: error
+        requestBody: req.body
       });
       
       if (error instanceof z.ZodError) {

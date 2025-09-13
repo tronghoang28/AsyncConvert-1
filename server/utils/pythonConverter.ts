@@ -1,3 +1,4 @@
+
 import { type CodeConversionRequest, type CodeConversionResult } from "@shared/schema";
 
 interface ConversionPattern {
@@ -26,7 +27,6 @@ export class PythonRequestsConverter {
       replacement: '$1import aiohttp\n$1import asyncio',
       description: 'Convert from-import statements'
     },
-
     // Session creation
     {
       pattern: /requests\.Session\(\)/g,
@@ -102,9 +102,11 @@ export class PythonRequestsConverter {
 
     } catch (error) {
       const conversionTime = (Date.now() - startTime) / 1000;
+      const errorMessage = error instanceof Error ? error.message : 'Unknown conversion error';
 
       return {
         success: false,
+        convertedCode: originalCode,
         stats: {
           totalFunctions: 0,
           convertedFunctions: 0,
@@ -114,7 +116,7 @@ export class PythonRequestsConverter {
         },
         errors: [{
           line: 0,
-          message: `Conversion failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          message: `Conversion failed: ${errorMessage}`,
           severity: 'error'
         }]
       };
@@ -159,7 +161,7 @@ export class PythonRequestsConverter {
 
         // Check if this function contains requests calls
         let j = i + 1;
-        let indentLevel = line.match(/^\s*/)?.[0].length || 0;
+        const indentLevel = line.match(/^\s*/)?.[0].length || 0;
 
         while (j < lines.length) {
           const nextLine = lines[j];
@@ -275,27 +277,12 @@ export class PythonRequestsConverter {
     return result.join('\n');
   }
 
-  private extractServiceName(lines: string[], currentIndex: number): string {
-    for (let i = currentIndex - 1; i >= 0; i--) {
-      const line = lines[i];
-      const funcMatch = line.match(/^\s*def\s+(\w+)\s*\(/);
-      if (funcMatch) {
-        return funcMatch[1];
-      }
-      if (line.trim() && !line.match(/^\s*#/)) {
-        break; 
-      }
-    }
-    return 'unknown_service';
-  }
-
   private postProcessCode(code: string, options: any): string {
     let processed = code;
 
     // Clean up any remaining issues
     processed = processed.replace(/^\s*pass\s*#\s*Process response here\s*$/gm, '');
-    processed = processed.replace(/=\s*await request_racer\.smart_dual_race\(\s*\)\s*$/gm, '= None # Placeholder for unhandled request');
-
+    
     return processed;
   }
 
